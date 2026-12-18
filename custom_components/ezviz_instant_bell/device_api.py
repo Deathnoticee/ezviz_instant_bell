@@ -51,15 +51,20 @@ class DeviceApi:
         info = infos.get(serial)
         if not isinstance(info, dict):
             return {}
-        # pyezvizapi 2.6: EzvizCamera.status() no longer works here; the
-        # per-device status comes from load_devices() instead.
         cam_status: dict[str, Any] = {}
         try:
-            devices = client.load_devices(refresh=True)
-            if isinstance(devices, dict):
-                cam_status = devices.get(serial) or {}
+            from pyezvizapi.camera import EzvizCamera  # alias of devices.camera on 2.6+
+
+            camera = EzvizCamera(client, serial, device_obj=info)
+            cam_status = dict(camera.status(refresh=True) or {})
         except Exception as err:  # noqa: BLE001
-            _LOGGER.debug("load_devices failed for %s: %s", serial, err)
+            _LOGGER.debug("EzvizCamera.status failed for %s, trying load_devices: %s", serial, err)
+            try:
+                devices = client.load_devices(refresh=True)
+                if isinstance(devices, dict):
+                    cam_status = devices.get(serial) or {}
+            except Exception as err2:  # noqa: BLE001
+                _LOGGER.debug("load_devices failed for %s: %s", serial, err2)
         data = state.base_status(cam_status)
         data.update(state.read_extra_states(info))
         keypad = state.find_keypad_params(info)

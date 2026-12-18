@@ -57,11 +57,14 @@ import time
 from typing import TYPE_CHECKING, Any, List, Optional
 
 from ._pes import PACK_START, PesParser, cut_to_packet_start, keep_clear_video_pes, ps_from_keyframe, ps_from_pack
+from .compat import ensure_utils_compat
+
+ensure_utils_compat()  # pyezvizapi 2.6 moved cloud_stream/stream
 try:
     from pyezvizapi.cloud_stream import open_cloud_stream
-except ImportError:  # moved or removed in newer pyezvizapi
+except ImportError:
     try:
-        from pyezvizapi.stream import open_cloud_stream  # type: ignore[no-redef]
+        from pyezvizapi import open_cloud_stream  # type: ignore[no-redef]
     except ImportError:
         open_cloud_stream = None  # type: ignore[assignment]
 

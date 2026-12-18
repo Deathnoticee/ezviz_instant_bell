@@ -17,16 +17,72 @@ _LOGGER = logging.getLogger(__name__)
 _MARK = "_ezviz_instant_bell_tolerant"
 
 
-def ensure_utils_compat() -> None:
-    """Add helpers that pyezvizapi 2.6 removed but older modules still import.
+# Old module path -> new module path(s) in pyezvizapi 2.6. Several targets are
+# merged into one alias module, in order (later ones add missing names).
+_MODULE_ALIASES: dict[str, tuple[str, ...]] = {
+    "pyezvizapi.camera": ("pyezvizapi.devices.camera",),
+    "pyezvizapi.cas": ("pyezvizapi.cloud.cas",),
+    "pyezvizapi.cloud_stream": ("pyezvizapi.streaming.cloud.bootstrap",),
+    "pyezvizapi.local_stream": ("pyezvizapi.streaming.local.session",),
+    "pyezvizapi.stream": (
+        "pyezvizapi.streaming.cloud.protocol",
+        "pyezvizapi.streaming.cloud.transport",
+        "pyezvizapi.streaming.media.mpegps",
+        "pyezvizapi.exceptions",
+    ),
+}
 
-    ``compute_motion_from_alarm`` left ``pyezvizapi.utils`` in 2.6.0. A stub that
-    reports "no motion" lets the rest import; motion comes from push and alarms.
+
+def ensure_utils_compat() -> None:
+    """Make the pre-2.6 import paths of pyezvizapi work on pyezvizapi 2.6+.
+
+    2.6 moved most modules (``pyezvizapi.stream``, ``.camera``, ``.cas``,
+    ``.cloud_stream``, ``.local_stream``) and dropped ``compute_motion_from_alarm``
+    from ``pyezvizapi.utils``. Each old path that no longer imports is mapped to
+    its new home, so the rest of the integration keeps its imports. Safe to
+    call many times; does nothing on an old library.
     """
+    import importlib
+    import sys
+    import types
+
     import pyezvizapi.utils as utils
 
     if not hasattr(utils, "compute_motion_from_alarm"):
-        setattr(utils, "compute_motion_from_alarm", lambda *a, **kw: False)
+        try:
+            from pyezvizapi._shared.alarm_time import compute_motion_from_alarm
+        except ImportError:  # unknown layout: report "no motion" rather than fail
+            def compute_motion_from_alarm(*_a, **_kw):  # type: ignore[misc]
+                return False, 0.0, None
+        setattr(utils, "compute_motion_from_alarm", compute_motion_from_alarm)
+
+    for old, targets in _MODULE_ALIASES.items():
+        if old in sys.modules:
+            continue
+        try:
+            importlib.import_module(old)
+            continue  # the old path still exists
+        except ImportError:
+            pass
+        modules = []
+        for target in targets:
+            try:
+                modules.append(importlib.import_module(target))
+            except ImportError as err:
+                _LOGGER.debug("pyezvizapi compat: %s not importable: %s", target, err)
+        if not modules:
+            continue
+        if len(modules) == 1:
+            sys.modules[old] = modules[0]
+        else:
+            alias = types.ModuleType(old)
+            for mod in modules:
+                for key, value in vars(mod).items():
+                    if not key.startswith("__"):
+                        alias.__dict__.setdefault(key, value)
+            sys.modules[old] = alias
+        parent, _, child = old.rpartition(".")
+        setattr(sys.modules[parent], child, sys.modules[old])
 
 
 def _unknown(cls: type[Enum], value: object) -> Enum:
