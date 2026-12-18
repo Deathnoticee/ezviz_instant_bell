@@ -57,7 +57,13 @@ import time
 from typing import TYPE_CHECKING, Any, List, Optional
 
 from ._pes import PACK_START, PesParser, cut_to_packet_start, keep_clear_video_pes, ps_from_keyframe, ps_from_pack
-from pyezvizapi.cloud_stream import open_cloud_stream
+try:
+    from pyezvizapi.cloud_stream import open_cloud_stream
+except ImportError:  # moved or removed in newer pyezvizapi
+    try:
+        from pyezvizapi.stream import open_cloud_stream  # type: ignore[no-redef]
+    except ImportError:
+        open_cloud_stream = None  # type: ignore[assignment]
 
 from .const import DOMAIN
 from .live_aac import SETTLE_FRAMES, AacDecryptor
@@ -1104,6 +1110,8 @@ class StreamRelay:
         VTM is used as fallback.
         """
         def _open_cloud():
+            if open_cloud_stream is None:
+                raise RuntimeError("cloud stream is not available in this pyezvizapi")
             return open_cloud_stream(
                 ezviz_client, self._serial, channel=self._channel
             )

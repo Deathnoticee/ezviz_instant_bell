@@ -17,6 +17,18 @@ _LOGGER = logging.getLogger(__name__)
 _MARK = "_ezviz_instant_bell_tolerant"
 
 
+def ensure_utils_compat() -> None:
+    """Add helpers that pyezvizapi 2.6 removed but older modules still import.
+
+    ``compute_motion_from_alarm`` left ``pyezvizapi.utils`` in 2.6.0. A stub that
+    reports "no motion" lets the rest import; motion comes from push and alarms.
+    """
+    import pyezvizapi.utils as utils
+
+    if not hasattr(utils, "compute_motion_from_alarm"):
+        setattr(utils, "compute_motion_from_alarm", lambda *a, **kw: False)
+
+
 def _unknown(cls: type[Enum], value: object) -> Enum:
     _LOGGER.debug("%s has no member for %r, using UNKNOWN", cls.__name__, value)
     return cls.UNKNOWN  # type: ignore[attr-defined]
@@ -24,6 +36,7 @@ def _unknown(cls: type[Enum], value: object) -> Enum:
 
 def tolerate_unknown_enum_values() -> list[str]:
     """Patch the library's enums once. Return the names changed. Call after importing ``pyezvizapi``."""
+    ensure_utils_compat()
     import pyezvizapi.constants as constants
 
     changed: list[str] = []

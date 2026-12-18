@@ -41,6 +41,7 @@ def login(
     *,
     client: Any = None,
     sms_code: int | None = None,
+    token: dict[str, Any] | None = None,
 ) -> Any:
     """Log in and return the client. Raises InvalidAuth, NeedsCode or CannotConnect.
 
@@ -56,7 +57,20 @@ def login(
         PyEzvizError,
     )
 
+    from .compat import ensure_utils_compat
+
+    ensure_utils_compat()
     apply_to_library(feature_code)
+    if client is None and token:
+        # Reuse the saved session; fall back to a password login if it is stale.
+        try:
+            client = EzvizClient(username, password, region, token=token)
+            client.login(sms_code=sms_code)
+            return client
+        except EzvizAuthVerificationCode as err:
+            raise NeedsCode(client) from err
+        except Exception:  # noqa: BLE001
+            client = None
     if client is None:
         client = EzvizClient(username, password, region)
     try:

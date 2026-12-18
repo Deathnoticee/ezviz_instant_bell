@@ -414,6 +414,7 @@ class InstantBellHub:
                 self._account,
                 self.entry.data["password"],
                 self.entry.data.get(CONF_REGION, DEFAULT_REGION),
+                token=self.entry.data.get("token"),
             )
         except (ezviz.InvalidAuth, ezviz.NeedsCode) as err:
             raise ConfigEntryAuthFailed(str(err)) from err
@@ -423,12 +424,29 @@ class InstantBellHub:
     def _start_push(self) -> None:
         """Start the push connection. Push is a bonus: failure only logs."""
         try:
+            enable = getattr(self._client, "enable_channel99", None)
+            if callable(enable):
+                token = enable()
+                if isinstance(token, dict) and token:
+                    self._save_token(token)
             self._mqtt = self._client.get_mqtt_client(on_message_callback=self._on_push)
             self._mqtt.connect()
             self.push_connected = True
         except Exception as err:  # noqa: BLE001 - library raises several types
             self._mqtt = None
             _LOGGER.warning("EZVIZ push could not start, rings still work: %s", err)
+
+    def _save_token(self, token: dict[str, Any]) -> None:
+        """Store the session token in the entry (called from the executor).
+
+        ``entry.data`` is read-only; the entry is updated on the event loop.
+        """
+        if self.entry.data.get("token") == token:
+            return
+        data = {**self.entry.data, "token": dict(token)}
+        self.hass.loop.call_soon_threadsafe(
+            lambda: self.hass.config_entries.async_update_entry(self.entry, data=data)
+        )
 
     @staticmethod
     def _stop_push(mqtt: Any) -> None:
